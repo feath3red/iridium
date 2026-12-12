@@ -21,7 +21,9 @@ namespace {
     bool s_rebuildQueued = false;
 
     bool isThemeOption(std::string const& id) {
-        return id == "ui.theme" || id == "ui.glass-opacity" || id == "ui.accent" || id == "ui.scale";
+        return id == "ui.theme" || id == "ui.glass-opacity" || id == "ui.accent" || id == "ui.scale" ||
+            id == "ui.layout" || id == "ui.width" || id == "ui.height" ||
+            id == "ui.column-width" || id == "ui.column-height";
     }
 
     bool isFloatOption(std::string const& id) {

@@ -85,6 +85,11 @@ namespace iri::ui {
 
         void registerTextInput(geode::TextInput* input);
 
+        bool isColumnsMode() const { return m_columnsMode; }
+        void requestColumnsRebuild() { m_columnsRebuildPending = true; }
+        // Brings a floating panel (column / toolbar / sheet) to the front.
+        void raisePanel(cocos2d::CCNode* panel);
+
     private:
         void buildWindow();
         void buildHeader();
@@ -97,6 +102,20 @@ namespace iri::ui {
         bool pointOverTextInput(cocos2d::CCPoint world);
         void updateHover(float dt);
         std::vector<ModuleDef*> visibleModules();
+
+        // PC "MegaHack" column layout.
+        void buildColumns();
+        void buildToolbar();
+        void rebuildColumns();
+        bool pointInsidePanels(cocos2d::CCPoint world);
+        float windowScale() const;
+        std::vector<ModuleDef*> columnModules(Category cat);
+
+        bool m_columnsMode = false;
+        bool m_columnsRebuildPending = false;
+        int m_panelZ = 10;
+        std::vector<cocos2d::CCNodeRGBA*> m_columns;
+        cocos2d::CCNodeRGBA* m_toolbar = nullptr;
 
         cocos2d::CCLayerColor* m_scrim = nullptr;
         cocos2d::CCNodeRGBA* m_window = nullptr;

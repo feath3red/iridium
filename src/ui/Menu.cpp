@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <unordered_map>
 #include <cmath>
 
 using namespace geode::prelude;
@@ -75,6 +76,52 @@ namespace iri::ui {
         std::function<void()> m_callback;
     };
 
+    // Invisible grab area that moves a floating panel (columns, toolbar, sheet).
+    class DragHandle : public Interactive {
+    public:
+        static DragHandle* create(CCSize size, CCNode* panel, std::function<void()> onMoved) {
+            auto ret = new DragHandle();
+            if (ret->init()) {
+                ret->autorelease();
+                ret->setContentSize(size);
+                ret->setAnchorPoint({0, 0});
+                ret->m_panel = panel;
+                ret->m_onMoved = std::move(onMoved);
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+        bool capturesDrag() const override { return true; }
+        void onPress(CCPoint world) override {
+            m_start = world;
+            m_origin = m_panel->getPosition();
+            m_moved = false;
+            if (s_instance) s_instance->raisePanel(m_panel);
+        }
+        void onDrag(CCPoint world) override {
+            auto delta = world - m_start;
+            if (!m_moved && ccpLength(delta) < 3.f) return;
+            m_moved = true;
+            auto win = CCDirector::sharedDirector()->getWinSize();
+            auto pos = m_origin + delta;
+            pos.x = std::clamp(pos.x, -m_panel->getContentSize().width * m_panel->getScale() * 0.6f, win.width - 24.f);
+            pos.y = std::clamp(pos.y, 16.f, win.height + m_panel->getContentSize().height * m_panel->getScale() * 0.5f);
+            m_panel->setPosition(pos);
+        }
+        void onRelease(CCPoint, bool) override {
+            if (m_moved && m_onMoved) m_onMoved();
+            m_moved = false;
+        }
+
+    private:
+        CCNode* m_panel = nullptr;
+        std::function<void()> m_onMoved;
+        CCPoint m_start;
+        CCPoint m_origin;
+        bool m_moved = false;
+    };
+
     // Small circular (i) button that shows the module description.
     class InfoDot : public Interactive {
     public:
@@ -118,8 +165,9 @@ namespace iri::ui {
     // One MegaHack/Eclipse-style module row: [checkbox] Name (i) ......... [gear]
     class ModuleRow : public Interactive {
     public:
-        static ModuleRow* create(ModuleDef* module, CCSize size, bool showCategory) {
+        static ModuleRow* create(ModuleDef* module, CCSize size, bool showCategory, bool compact = false) {
             auto ret = new ModuleRow();
+            ret->m_compact = compact;
             if (ret->init() && ret->setup(module, size, showCategory)) {
                 ret->autorelease();
                 return ret;
@@ -134,9 +182,11 @@ namespace iri::ui {
             this->setAnchorPoint({0, 0});
             auto const& t = theme();
 
-            m_bg = GlassRect::create(size, cardStyle(false));
+            m_bg = GlassRect::create(size, this->rowStyle(false));
             m_bg->setAnchorPoint({0, 0});
             this->addChild(m_bg);
+
+            if (m_compact) return this->setupCompact(module, size);
 
             float x = 8.f;
             if (module->toggle) {
@@ -193,10 +243,65 @@ namespace iri::ui {
             return true;
         }
 
+        // MegaHack-style compact row for the PC column layout:
+        // [check] Name ................ [gear]   (description shown on hover)
+        bool setupCompact(ModuleDef* module, CCSize size) {
+            auto const& t = theme();
+            this->setTooltip(module->description);
+            float x = 5.f;
+            if (module->toggle) {
+                m_check = Checkbox::create(11.f, module->toggle->get(), [module](bool v) {
+                    module->toggle->set(v);
+                    if (module->onToggle) module->onToggle(v);
+                    if (s_instance) s_instance->refreshStatus();
+                });
+                m_check->setPosition({x + 5.5f, size.height / 2});
+                this->addChild(m_check, 2);
+                x += 15.f;
+            }
+            float right = 4.f;
+            if (module->inlineKey) {
+                auto opt = module->inlineKey;
+                auto key = KeyButton::create(opt->get(), [opt](int k) { opt->set(k); });
+                key->setScale(0.72f);
+                key->setPosition({size.width - 4.f - 64.f * 0.72f / 2, size.height / 2});
+                this->addChild(key, 3);
+                right += 64.f * 0.72f + 3.f;
+            }
+            else if (module->hasSettings()) {
+                auto gear = Button::createIcon(Icon::Gear, {14, 14}, Button::Style::Ghost, [module] {
+                    if (s_instance) s_instance->openSettings(module);
+                });
+                gear->setPosition({size.width - 4.f - 7.f, size.height / 2});
+                this->addChild(gear, 3);
+                right += 16.f;
+            }
+            m_name = makeLabel(module->name, 0.44f, t.text);
+            m_name->setAnchorPoint({0, 0.5f});
+            m_name->setPosition({x, size.height / 2 + 0.5f});
+            m_name->setLimitLabelWidth(size.width - x - right - 2.f, 0.44f, 0.2f);
+            this->addChild(m_name, 2);
+            return true;
+        }
+
+        GlassStyle rowStyle(bool hovered) {
+            auto s = cardStyle(hovered);
+            if (m_compact) {
+                s.radius = 5.f;
+                if (!hovered) {
+                    s.top = withAlpha(s.top, s.top.a * 0.6f);
+                    s.bottom = withAlpha(s.bottom, s.bottom.a * 0.6f);
+                    s.borderTop = withAlpha(s.borderTop, s.borderTop.a * 0.5f);
+                    s.borderBottom = withAlpha(s.borderBottom, 0);
+                }
+            }
+            return s;
+        }
+
         void setHovered(bool hovered) override {
             if (hovered == m_hovered) return;
             m_hovered = hovered;
-            m_bg->setStyle(cardStyle(hovered));
+            m_bg->setStyle(this->rowStyle(hovered));
         }
 
         void onPress(CCPoint) override {
@@ -219,6 +324,7 @@ namespace iri::ui {
         }
 
     private:
+        bool m_compact = false;
         ModuleDef* m_module = nullptr;
         GlassRect* m_bg = nullptr;
         Checkbox* m_check = nullptr;
@@ -620,12 +726,62 @@ namespace iri::ui {
         CCDirector::sharedDirector()->getTouchDispatcher()->addTargetedDelegate(this, -9999, true);
     }
 
+    float IridiumMenu::windowScale() const {
+        if (m_columnsMode) return 1.f;
+        return std::clamp(opt::menuScale.get(), 0.6f, 1.6f);
+    }
+
+    void IridiumMenu::raisePanel(CCNode* panel) {
+        if (!panel || !panel->getParent()) return;
+        panel->getParent()->reorderChild(panel, ++m_panelZ);
+    }
+
     void IridiumMenu::buildWindow() {
         auto win = CCDirector::sharedDirector()->getWinSize();
+#ifdef GEODE_IS_DESKTOP
+        m_columnsMode = opt::menuLayout.get() == 0;
+#else
+        m_columnsMode = false;
+#endif
+        m_grid = nullptr;
+        m_contentTitle = nullptr;
+        m_contentCount = nullptr;
+        m_selPill = nullptr;
+        m_selBar = nullptr;
+        m_navItems.clear();
+        m_navLabels.clear();
+        m_navIcons.clear();
+        m_columns.clear();
+        m_toolbar = nullptr;
+
+        if (m_columnsMode) {
+            m_size = win;
+            m_window = CCNodeRGBA::create();
+            m_window->setCascadeOpacityEnabled(true);
+            m_window->setContentSize(win);
+            m_window->setAnchorPoint({0.5f, 0.5f});
+            m_window->ignoreAnchorPointForPosition(false);
+            m_window->setPosition(win / 2);
+            this->addChild(m_window);
+
+            this->buildColumns();
+            this->buildToolbar();
+
+            m_tooltip = CCNodeRGBA::create();
+            m_tooltip->setCascadeOpacityEnabled(true);
+            m_tooltip->setVisible(false);
+            m_window->addChild(m_tooltip, 1000000);
+            this->refreshStatus();
+            return;
+        }
+
         float scale = std::clamp(opt::menuScale.get(), 0.6f, 1.6f);
         float maxW = (win.width - 16.f) / scale;
         float maxH = (win.height - 14.f) / scale;
-        m_size = CCSize(std::min(maxW, 540.f), std::min(maxH, 300.f));
+        m_size = CCSize(
+            std::min(maxW, std::clamp(opt::menuWidth.get(), 380.f, 760.f)),
+            std::min(maxH, std::clamp(opt::menuHeight.get(), 220.f, 440.f))
+        );
         m_sidebarW = std::clamp(m_size.width * 0.19f, 84.f, 104.f);
 
         m_window = CCNodeRGBA::create();
@@ -883,6 +1039,10 @@ namespace iri::ui {
     }
 
     void IridiumMenu::rebuildGrid() {
+        if (m_columnsMode) {
+            this->rebuildColumns();
+            return;
+        }
         if (!m_grid) return;
         auto const& t = theme();
         if (auto kb = KeyButton::listeningButton()) kb->setListening(false);
@@ -980,12 +1140,10 @@ namespace iri::ui {
         m_sheet = nullptr;
         m_sheetScroll = nullptr;
         m_sheetModule = nullptr;
-        m_grid->setVisible(true);
-        m_contentTitle->setVisible(true);
-        m_contentCount->setVisible(true);
+        if (m_grid) m_grid->setVisible(true);
+        if (m_contentTitle) m_contentTitle->setVisible(true);
+        if (m_contentCount) m_contentCount->setVisible(true);
         // Module states may have changed from inside the sheet.
-        float offsetKeep = 0;
-        (void)offsetKeep;
         this->rebuildGrid();
     }
 
@@ -1009,22 +1167,57 @@ namespace iri::ui {
 
         m_sheet = CCNodeRGBA::create();
         m_sheet->setCascadeOpacityEnabled(true);
-        m_sheet->setContentSize({w, h});
-        m_sheet->setAnchorPoint({0, 0});
-        m_sheet->setPosition({m_sidebarW, 0});
-        m_window->addChild(m_sheet, 5);
 
-        m_grid->setVisible(false);
-        m_contentTitle->setVisible(false);
-        m_contentCount->setVisible(false);
+        if (m_columnsMode) {
+            // Floating, draggable settings window.
+            auto win = CCDirector::sharedDirector()->getWinSize();
+            float s = std::clamp(opt::menuScale.get(), 0.6f, 1.6f);
+            w = 300.f;
+            h = std::min(260.f, (win.height - 24.f) / s);
+            m_sheet->setContentSize({w, h});
+            m_sheet->setAnchorPoint({0.5f, 0.5f});
+            m_sheet->ignoreAnchorPointForPosition(false);
+            m_sheet->setScale(s);
+            float nx = opt::sheetPos[0].get(), ny = opt::sheetPos[1].get();
+            m_sheet->setPosition(nx >= 0 && ny >= 0 ? CCPoint(nx * win.width, ny * win.height) : CCPoint(win / 2));
+            m_window->addChild(m_sheet, ++m_panelZ);
 
-        auto back = Button::createIcon(Icon::Back, {20, 20}, Button::Style::Ghost, [this] { this->closeSettings(); });
-        back->setPosition({16.f, h - 14.f});
-        m_sheet->addChild(back, 2);
+            auto style = windowStyle();
+            style.radius = 11.f;
+            auto bg = GlassRect::create({w, h}, style);
+            bg->setAnchorPoint({0, 0});
+            m_sheet->addChild(bg, 0);
+            auto sheet = m_sheet;
+            auto handle = DragHandle::create({w, 28.f}, m_sheet, [sheet] {
+                auto win = CCDirector::sharedDirector()->getWinSize();
+                opt::sheetPos[0].set(sheet->getPositionX() / win.width);
+                opt::sheetPos[1].set(sheet->getPositionY() / win.height);
+            });
+            handle->setPosition({0, h - 28.f});
+            m_sheet->addChild(handle, 1);
+
+            auto close = Button::createIcon(Icon::Close, {20, 20}, Button::Style::Ghost, [this] { this->closeSettings(); });
+            close->setPosition({w - 14.f, h - 14.f});
+            m_sheet->addChild(close, 2);
+        }
+        else {
+            m_sheet->setContentSize({w, h});
+            m_sheet->setAnchorPoint({0, 0});
+            m_sheet->setPosition({m_sidebarW, 0});
+            m_window->addChild(m_sheet, 5);
+
+            if (m_grid) m_grid->setVisible(false);
+            if (m_contentTitle) m_contentTitle->setVisible(false);
+            if (m_contentCount) m_contentCount->setVisible(false);
+
+            auto back = Button::createIcon(Icon::Back, {20, 20}, Button::Style::Ghost, [this] { this->closeSettings(); });
+            back->setPosition({16.f, h - 14.f});
+            m_sheet->addChild(back, 2);
+        }
 
         auto title = makeLabel(module->name, 0.42f, t.text, true);
         title->setAnchorPoint({0, 0.5f});
-        title->setPosition({30.f, h - 13.f});
+        title->setPosition({m_columnsMode ? 12.f : 30.f, h - 13.f});
         title->setLimitLabelWidth(w - 90.f, 0.42f, 0.2f);
         m_sheet->addChild(title, 2);
 
@@ -1032,9 +1225,12 @@ namespace iri::ui {
             auto sw = Switch::create(module->toggle->get(), [module](bool v) {
                 module->toggle->set(v);
                 if (module->onToggle) module->onToggle(v);
-                if (s_instance) s_instance->refreshStatus();
+                if (s_instance) {
+                    s_instance->refreshStatus();
+                    s_instance->requestColumnsRebuild();
+                }
             });
-            sw->setPosition({w - 26.f, h - 14.f});
+            sw->setPosition({w - (m_columnsMode ? 46.f : 26.f), h - 14.f});
             m_sheet->addChild(sw, 2);
         }
 
@@ -1157,7 +1353,7 @@ namespace iri::ui {
 
     void IridiumMenu::animateOpen() {
         m_closing = false;
-        float scale = std::clamp(opt::menuScale.get(), 0.6f, 1.6f);
+        float scale = this->windowScale();
         m_window->setScale(scale * 0.94f);
         m_window->setOpacity(0);
         m_window->runAction(CCSpawn::create(
@@ -1293,13 +1489,9 @@ namespace iri::ui {
             target->onRelease(pt, inside);
             return;
         }
-        // Tapping outside the window closes the menu.
-        auto local = m_window->convertToNodeSpace(pt);
-        if (local.x < 0 || local.y < 0 || local.x > m_size.width || local.y > m_size.height) {
-            auto startLocal = m_window->convertToNodeSpace(m_touchStart);
-            if (startLocal.x < 0 || startLocal.y < 0 || startLocal.x > m_size.width || startLocal.y > m_size.height) {
-                IridiumMenu::close();
-            }
+        // Tapping outside every panel closes the menu.
+        if (!this->pointInsidePanels(pt) && !this->pointInsidePanels(m_touchStart)) {
+            IridiumMenu::close();
         }
     }
 
@@ -1368,6 +1560,10 @@ namespace iri::ui {
                 return;
             }
         }
+        if (m_columnsRebuildPending) {
+            m_columnsRebuildPending = false;
+            if (m_columnsMode) this->rebuildColumns();
+        }
         if (m_settingsRebuildPending) {
             m_settingsRebuildPending = false;
             if (m_sheetModule) {
@@ -1381,5 +1577,281 @@ namespace iri::ui {
             m_textInputs.end()
         );
         this->updateHover(dt);
+    }
+
+    // ============================================================ PC column layout
+
+    static constexpr float COL_HEADER_H = 20.f;
+    static constexpr float COL_ROW_H = 18.f;
+    static constexpr float COL_ROW_GAP = 2.f;
+    static constexpr float COL_PAD = 3.f;
+
+    std::vector<ModuleDef*> IridiumMenu::columnModules(Category cat) {
+        std::vector<ModuleDef*> out;
+        for (auto& mod : modules()) {
+            if (mod.category != cat) continue;
+            if (!m_query.empty()) {
+                auto hay = toLower(mod.name + " " + mod.description);
+                if (hay.find(m_query) == std::string::npos) continue;
+            }
+            out.push_back(&mod);
+        }
+        return out;
+    }
+
+    bool IridiumMenu::pointInsidePanels(CCPoint world) {
+        auto inside = [&](CCNode* node) {
+            if (!node || !node->isVisible() || !node->getParent()) return false;
+            auto local = node->convertToNodeSpace(world);
+            auto const& sz = node->getContentSize();
+            return local.x >= 0 && local.y >= 0 && local.x <= sz.width && local.y <= sz.height;
+        };
+        if (!m_columnsMode) return inside(m_window);
+        if (inside(m_toolbar) || inside(m_sheet)) return true;
+        for (auto* col : m_columns) {
+            if (inside(col)) return true;
+        }
+        return false;
+    }
+
+    void IridiumMenu::rebuildColumns() {
+        if (!m_columnsMode || !m_window) return;
+        this->buildColumns();
+    }
+
+    void IridiumMenu::buildColumns() {
+        auto const& t = theme();
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        float scale = std::clamp(opt::menuScale.get(), 0.6f, 1.6f);
+        float colW = std::clamp(opt::columnWidth.get(), 90.f, 180.f);
+        float maxList = std::clamp(opt::columnHeight.get(), 60.f, 300.f);
+        bool searching = !m_query.empty();
+
+        // Keep scroll offsets across rebuilds (toggling, searching, closing settings).
+        std::unordered_map<int, float> offsets;
+        for (auto* col : m_columns) {
+            if (auto sv = typeinfo_cast<ScrollView*>(col->getChildByTag(77))) {
+                float off = sv->content()->getPositionY() - (sv->getContentSize().height - sv->contentHeight());
+                offsets[col->getTag()] = off;
+            }
+            col->removeFromParent();
+        }
+        m_columns.clear();
+        m_hoverTarget = nullptr;
+        if (auto kb = KeyButton::listeningButton()) kb->setListening(false);
+        this->hideTooltip();
+
+        // Auto layout: flow columns left-to-right, wrapping into rows.
+        float x = 8.f;
+        float yTop = win.height - 8.f;
+        float rowMaxH = 0.f;
+
+        int count = static_cast<int>(Category::Count);
+        for (int i = 0; i < count; i++) {
+            auto cat = static_cast<Category>(i);
+            size_t fullCount = 0;
+            for (auto& mod : modules()) {
+                if (mod.category == cat) fullCount++;
+            }
+            float fullList = std::min(fullCount * (COL_ROW_H + COL_ROW_GAP) + COL_PAD, maxList);
+            float fullH = COL_HEADER_H + fullList + COL_PAD;
+            float scaledW = colW * scale;
+            if (x + scaledW > win.width - 8.f && x > 8.f) {
+                x = 8.f;
+                yTop -= rowMaxH + 8.f;
+                rowMaxH = 0.f;
+            }
+            CCPoint autoPos(x, yTop);
+            x += scaledW + 6.f;
+            rowMaxH = std::max(rowMaxH, fullH * scale);
+
+            auto mods = this->columnModules(cat);
+            if (searching && mods.empty()) continue;
+
+            bool collapsed = opt::columnCollapsed[i].get() && !searching;
+            float listContent = mods.size() * (COL_ROW_H + COL_ROW_GAP) + COL_PAD;
+            float listH = collapsed ? 0.f : std::min(listContent, maxList);
+            float totalH = COL_HEADER_H + (listH > 0 ? listH + COL_PAD : 0.f);
+
+            float nx = opt::columnPos[i][0].get();
+            float ny = opt::columnPos[i][1].get();
+            CCPoint pos = (nx >= 0 && ny >= 0) ? CCPoint(nx * win.width, ny * win.height) : autoPos;
+
+            auto col = CCNodeRGBA::create();
+            col->setCascadeOpacityEnabled(true);
+            col->setContentSize({colW, totalH});
+            col->setAnchorPoint({0, 1});
+            col->ignoreAnchorPointForPosition(false);
+            col->setScale(scale);
+            col->setPosition(pos);
+            col->setTag(i);
+            m_window->addChild(col, ++m_panelZ);
+            m_columns.push_back(col);
+
+            auto style = windowStyle();
+            style.radius = 8.f;
+            style.shadowSpread = 8.f;
+            auto bg = GlassRect::create({colW, totalH}, style);
+            bg->setAnchorPoint({0, 0});
+            col->addChild(bg, 0);
+
+            // Header: accent-tinted strip, icon, title, collapse chevron.
+            auto header = VecNode::create([collapsed](Batch& b, CCSize const& sz) {
+                auto const& t = theme();
+                CCRect r(1.5f, 1.5f, sz.width - 3.f, sz.height - 3.f);
+                b.roundRect(r, 6.5f, withAlpha(t.accent, 0.22f), withAlpha(t.accent, 0.10f));
+                if (!collapsed) b.line(CCPoint(6, 0.5f), CCPoint(sz.width - 6, 0.5f), 1.f, withAlpha(t.borderTop, t.borderTop.a * 0.8f), false);
+            });
+            header->setContentSize({colW, COL_HEADER_H});
+            header->setAnchorPoint({0, 0});
+            header->setPosition({0, totalH - COL_HEADER_H});
+            col->addChild(header, 1);
+
+            auto handle = DragHandle::create({colW, COL_HEADER_H}, col, [col, i] {
+                auto win = CCDirector::sharedDirector()->getWinSize();
+                opt::columnPos[i][0].set(col->getPositionX() / win.width);
+                opt::columnPos[i][1].set(col->getPositionY() / win.height);
+            });
+            handle->setPosition({0, totalH - COL_HEADER_H});
+            col->addChild(handle, 2);
+
+            auto icon = createIcon(categoryIcon(cat), 10.f, t.accent);
+            icon->setPosition({11.f, totalH - COL_HEADER_H / 2});
+            col->addChild(icon, 3);
+            auto title = makeLabel(categoryName(cat), 0.34f, t.text, true);
+            title->setAnchorPoint({0, 0.5f});
+            title->setPosition({20.f, totalH - COL_HEADER_H / 2 + 0.5f});
+            title->setLimitLabelWidth(colW - 44.f, 0.34f, 0.15f);
+            col->addChild(title, 3);
+
+            if (!searching) {
+                auto chevron = Button::createIcon(Icon::Back, {16, 16}, Button::Style::Ghost, [this, i] {
+                    opt::columnCollapsed[i].set(!opt::columnCollapsed[i].get());
+                    this->requestColumnsRebuild();
+                });
+                chevron->setRotation(collapsed ? 180.f : -90.f);
+                chevron->setPosition({colW - 11.f, totalH - COL_HEADER_H / 2});
+                col->addChild(chevron, 4);
+            }
+
+            if (listH <= 0) continue;
+
+            auto sv = ScrollView::create({colW - COL_PAD * 2, listH});
+            sv->setPosition({COL_PAD, COL_PAD});
+            sv->setTag(77);
+            col->addChild(sv, 2);
+            sv->setContentHeight(listContent);
+            float rowW = colW - COL_PAD * 2 - 3.f;
+            for (size_t k = 0; k < mods.size(); k++) {
+                auto row = ModuleRow::create(mods[k], {rowW, COL_ROW_H}, false, true);
+                row->setPosition({0, listContent - (k + 1) * (COL_ROW_H + COL_ROW_GAP) + COL_ROW_GAP / 2});
+                sv->content()->addChild(row);
+            }
+            auto it = offsets.find(i);
+            if (it != offsets.end() && it->second > 0) sv->scrollBy(it->second);
+        }
+
+        if (m_toolbar) this->raisePanel(m_toolbar);
+        if (m_sheet) this->raisePanel(m_sheet);
+    }
+
+    void IridiumMenu::buildToolbar() {
+        auto const& t = theme();
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        float scale = std::clamp(opt::menuScale.get(), 0.6f, 1.6f);
+        CCSize size(344.f, 26.f);
+
+        m_toolbar = CCNodeRGBA::create();
+        m_toolbar->setCascadeOpacityEnabled(true);
+        m_toolbar->setContentSize(size);
+        m_toolbar->setAnchorPoint({0.5f, 0.5f});
+        m_toolbar->ignoreAnchorPointForPosition(false);
+        m_toolbar->setScale(scale);
+        float nx = opt::toolbarPos[0].get(), ny = opt::toolbarPos[1].get();
+        m_toolbar->setPosition(nx >= 0 && ny >= 0
+            ? CCPoint(nx * win.width, ny * win.height)
+            : CCPoint(win.width / 2, 8.f + size.height * scale / 2));
+        m_window->addChild(m_toolbar, ++m_panelZ);
+
+        auto style = windowStyle();
+        style.radius = size.height / 2;
+        style.shadowSpread = 10.f;
+        auto bg = GlassRect::create(size, style);
+        bg->setAnchorPoint({0, 0});
+        m_toolbar->addChild(bg, 0);
+
+        auto toolbar = m_toolbar;
+        auto handle = DragHandle::create(size, m_toolbar, [toolbar] {
+            auto win = CCDirector::sharedDirector()->getWinSize();
+            opt::toolbarPos[0].set(toolbar->getPositionX() / win.width);
+            opt::toolbarPos[1].set(toolbar->getPositionY() / win.height);
+        });
+        m_toolbar->addChild(handle, 1);
+
+        float y = size.height / 2;
+        auto logo = CCSprite::create(t.light ? "iridium-cube.png"_spr : "iridium-cube-light.png"_spr);
+        if (logo) {
+            logo->setScale(16.f / std::max(1.f, logo->getContentSize().height));
+            logo->setPosition({15.f, y});
+            m_toolbar->addChild(logo, 2);
+        }
+        auto title = makeLabel("Iridium", 0.38f, t.text, true);
+        title->setAnchorPoint({0, 0.5f});
+        title->setPosition({27.f, y + 0.5f});
+        m_toolbar->addChild(title, 2);
+        float titleEnd = 27.f + title->getScaledContentSize().width;
+        auto ver = makeLabel(fmt::format("{}  2.2091", Mod::get()->getVersion().toVString()), 0.34f, t.subtext);
+        ver->setAnchorPoint({0, 0.5f});
+        ver->setPosition({titleEnd + 6.f, y});
+        m_toolbar->addChild(ver, 2);
+
+        // Right side: close, status, search.
+        auto closeBtn = Button::createIcon(Icon::Close, {20, 20}, Button::Style::Ghost, [] { IridiumMenu::close(); });
+        closeBtn->setPosition({size.width - 14.f, y});
+        m_toolbar->addChild(closeBtn, 3);
+
+        float statusW = 62.f;
+        m_statusPill = GlassRect::create({statusW, 16}, cardStyle(false));
+        m_statusPill->setAnchorPoint({1, 0.5f});
+        m_statusPill->setPosition({size.width - 27.f, y});
+        m_toolbar->addChild(m_statusPill, 2);
+        m_statusDot = VecNode::create([](Batch& b, CCSize const& sz) {
+            auto c = statusColor(static_cast<int>(currentStatus()));
+            b.circle(CCPoint(sz.width / 2, sz.height / 2), 4.f, withAlpha(c, 0.25f));
+            b.circle(CCPoint(sz.width / 2, sz.height / 2), 2.4f, c);
+        });
+        m_statusDot->setContentSize({10, 10});
+        m_statusDot->setPosition({9.f, 8.f});
+        m_statusPill->addChild(m_statusDot);
+        m_statusLabel = makeLabel("Legit", 0.38f, t.text);
+        m_statusLabel->setAnchorPoint({0, 0.5f});
+        m_statusLabel->setPosition({16.f, 8.f});
+        m_statusPill->addChild(m_statusLabel);
+
+        float searchW = 104.f;
+        float searchRight = size.width - 27.f - statusW - 5.f;
+        auto searchBg = GlassRect::create({searchW, 18}, cardStyle(false));
+        auto ss = cardStyle(false);
+        ss.radius = 9.f;
+        searchBg->setStyle(ss);
+        searchBg->setAnchorPoint({1, 0.5f});
+        searchBg->setPosition({searchRight, y});
+        m_toolbar->addChild(searchBg, 2);
+        auto searchIcon = createIcon(Icon::Search, 9.f, t.subtext);
+        searchIcon->setPosition({searchRight - searchW + 9.f, y});
+        m_toolbar->addChild(searchIcon, 3);
+
+        m_search = geode::TextInput::create(searchW - 20.f, "Search", "chatFont.fnt");
+        m_search->hideBG();
+        m_search->setCommonFilter(geode::CommonFilter::Any);
+        m_search->setScale(0.75f);
+        m_search->setPosition({searchRight - (searchW - 16.f) / 2 - 2.f, y});
+        m_search->setString(m_query);
+        m_search->setCallback([this](std::string const& value) {
+            m_query = toLower(value);
+            this->rebuildColumns();
+        });
+        m_toolbar->addChild(m_search, 3);
+        this->registerTextInput(m_search);
     }
 }

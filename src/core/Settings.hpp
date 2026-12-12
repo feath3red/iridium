@@ -157,6 +157,15 @@ namespace iri::opt {
     extern OptFloat floatButtonY;
     extern OptBool toasts;
     extern OptFloat menuScale;
+    extern OptInt menuLayout;      // 0 = MegaHack columns (PC only), 1 = two-pane
+    extern OptFloat menuWidth;     // two-pane window size (points)
+    extern OptFloat menuHeight;
+    extern OptFloat columnWidth;   // column layout
+    extern OptFloat columnHeight;  // max list height per column
+    extern OptFloat columnPos[9][2];   // normalized top-left, -1 = auto
+    extern OptBool columnCollapsed[9];
+    extern OptFloat toolbarPos[2];     // normalized center, -1 = auto
+    extern OptFloat sheetPos[2];       // normalized center, -1 = auto
     extern OptString activeProfile;
 
     // HUD positions (normalized 0..1 screen coordinates, -1 = default corner).

@@ -481,8 +481,33 @@ namespace iri {
                 sub::choice("Theme", opt::theme, {"Obsidian", "Frosted", "Sapphire", "Custom"}),
                 sub::color("Custom accent", opt::accentColor),
                 sub::slider("Glass opacity", opt::glassOpacity, 0.5f, 1.f, 0.01f),
-                sub::slider("Menu scale", opt::menuScale, 0.7f, 1.4f, 0.05f),
+                sub::slider("Menu scale", opt::menuScale, 0.6f, 1.6f, 0.05f),
             }).add();
+        {
+            std::vector<SubOption> layout;
+#ifdef GEODE_IS_DESKTOP
+            layout.push_back(sub::choice("Layout (PC)", opt::menuLayout, {"MegaHack columns", "Two-pane"}));
+            layout.push_back(sub::slider("Column width", opt::columnWidth, 90.f, 180.f, 2.f));
+            layout.push_back(sub::slider("Column height", opt::columnHeight, 60.f, 300.f, 4.f));
+            layout.push_back(sub::button("Reset column positions", [] {
+                for (auto& p : opt::columnPos) { p[0].set(-1.f); p[1].set(-1.f); }
+                for (auto& c : opt::columnCollapsed) c.set(false);
+                opt::toolbarPos[0].set(-1.f);
+                opt::toolbarPos[1].set(-1.f);
+                opt::sheetPos[0].set(-1.f);
+                opt::sheetPos[1].set(-1.f);
+                if (auto menu = ui::IridiumMenu::get()) queueInMainThread([] {
+                    if (auto m = ui::IridiumMenu::get()) m->rebuildAll();
+                });
+            }));
+#endif
+            layout.push_back(sub::slider("Window width", opt::menuWidth, 380.f, 760.f, 4.f));
+            layout.push_back(sub::slider("Window height", opt::menuHeight, 220.f, 440.f, 4.f));
+            layout.push_back(sub::note("Window width/height apply to the two-pane layout. Menu scale applies to both."));
+            Def(C::Interface, "layout", "Menu Layout & Size", I::Legit,
+                "PC: MegaHack-style draggable glass columns (one per category) or the two-pane window. Android always uses two-pane.")
+                .subs(std::move(layout)).add();
+        }
         Def(C::Interface, "float-button", "Floating Button", I::Legit,
             "The draggable black glass button that opens the menu. On by default on Android.")
             .subs({

@@ -23,6 +23,9 @@
 The whole UI is drawn natively with Cocos2d-x (no ImGui). It uses an anti-aliased vector renderer for the glass panels, so it stays sharp on both PC and phones.
 
 **Layout**
+- **PC (default): MegaHack-style columns.** Each of the 9 categories is its own draggable, collapsible Liquid Glass column, with compact rows and descriptions on hover. A floating toolbar holds the logo, search, status and close button, and settings open in a draggable floating window. Positions are remembered. You can switch to the two-pane window in *Interface → Menu Layout & Size*.
+- **Android: two-pane window** (below).
+- **Size:** *Menu scale* (0.6x-1.6x), column width/height, and the two-pane window width/height are all adjustable.
 - Left **category rail** (Global, Level, Bypass, Player, Bot, Creator, Labels, Shortcuts, Interface) with a Fluent pill highlight and a glowing 3px accent bar that slides with `CCEaseBackOut`.
 - Right **two-column module grid**. Each row has a Fluent checkbox, the module name, an `(i)` tooltip and a gear button that opens the settings sheet (sliders with numeric input, switches, segmented choices, color pickers, key binds).
 - **Header**: cube logo, title, `v1.0.0 • 2.2091` badge, live **search** across all 9 tabs, **status pill** (green Legit / yellow Cosmetic / red Modified) and a close button.

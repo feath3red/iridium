@@ -156,6 +156,25 @@ namespace iri::opt {
     OptFloat floatButtonY{"float.y", -1.0f};
     OptBool toasts{"ui.toasts", true};
     OptFloat menuScale{"ui.scale", 1.0f};
+    OptInt menuLayout{"ui.layout", 0};
+    OptFloat menuWidth{"ui.width", 540.f};
+    OptFloat menuHeight{"ui.height", 300.f};
+    OptFloat columnWidth{"ui.column-width", 116.f};
+    OptFloat columnHeight{"ui.column-height", 128.f};
+    OptFloat columnPos[9][2] = {
+        {{"ui.col.0.x", -1.f}, {"ui.col.0.y", -1.f}}, {{"ui.col.1.x", -1.f}, {"ui.col.1.y", -1.f}},
+        {{"ui.col.2.x", -1.f}, {"ui.col.2.y", -1.f}}, {{"ui.col.3.x", -1.f}, {"ui.col.3.y", -1.f}},
+        {{"ui.col.4.x", -1.f}, {"ui.col.4.y", -1.f}}, {{"ui.col.5.x", -1.f}, {"ui.col.5.y", -1.f}},
+        {{"ui.col.6.x", -1.f}, {"ui.col.6.y", -1.f}}, {{"ui.col.7.x", -1.f}, {"ui.col.7.y", -1.f}},
+        {{"ui.col.8.x", -1.f}, {"ui.col.8.y", -1.f}},
+    };
+    OptBool columnCollapsed[9] = {
+        {"ui.col.0.collapsed", false}, {"ui.col.1.collapsed", false}, {"ui.col.2.collapsed", false},
+        {"ui.col.3.collapsed", false}, {"ui.col.4.collapsed", false}, {"ui.col.5.collapsed", false},
+        {"ui.col.6.collapsed", false}, {"ui.col.7.collapsed", false}, {"ui.col.8.collapsed", false},
+    };
+    OptFloat toolbarPos[2] = {{"ui.toolbar.x", -1.f}, {"ui.toolbar.y", -1.f}};
+    OptFloat sheetPos[2] = {{"ui.sheet.x", -1.f}, {"ui.sheet.y", -1.f}};
     OptString activeProfile{"ui.profile", "Default"};
 
     OptFloat hudPos[7][2] = {
@@ -174,6 +193,10 @@ namespace iri::opt {
         floatButtonY.m_excludeFromProfiles = true;
         activeProfile.m_excludeFromProfiles = true;
         botMacroName.m_excludeFromProfiles = true;
+        for (auto& p : columnPos) { p[0].m_excludeFromProfiles = true; p[1].m_excludeFromProfiles = true; }
+        for (auto& c : columnCollapsed) c.m_excludeFromProfiles = true;
+        for (auto& p : toolbarPos) p.m_excludeFromProfiles = true;
+        for (auto& p : sheetPos) p.m_excludeFromProfiles = true;
         return true;
     }();
 }
