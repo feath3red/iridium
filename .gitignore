@@ -1,0 +1,22 @@
+# Build output
+build/
+build-*/
+out/
+*.geode
+*.pdb
+*.ilk
+*.obj
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+
+# Editors / OS
+.vscode/
+.vs/
+.idea/
+.cache/
+*.swp
+.DS_Store
+Thumbs.db

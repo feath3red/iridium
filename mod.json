@@ -1,0 +1,26 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091"
+	},
+	"id": "feath3red.iridium",
+	"name": "Iridium Menu",
+	"version": "v1.0.0",
+	"developer": "feath3red",
+	"description": "Liquid Glass & Fluent Design MegaHack/Eclipse-style mod menu: speedhack, noclip, hitboxes, trajectory, replay bot, HUD labels and more.",
+	"tags": [
+		"gameplay",
+		"utility",
+		"interface",
+		"enhancement",
+		"editor",
+		"cheat"
+	],
+	"resources": {
+		"sprites": [
+			"resources/*.png"
+		]
+	},
+	"repository": "https://github.com/feath3red/iridium"
+}

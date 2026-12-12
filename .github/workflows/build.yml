@@ -1,0 +1,69 @@
+name: Build iridium.menu.geode
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - name: Windows
+            os: windows-latest
+            target: Win64
+
+          - name: Android32
+            os: ubuntu-latest
+            target: Android32
+
+          - name: Android64
+            os: ubuntu-latest
+            target: Android64
+
+    name: ${{ matrix.config.name }}
+    runs-on: ${{ matrix.config.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the mod
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          sdk: given
+          bindings: geode-sdk/bindings
+          bindings-ref: main
+          combine: true
+          target: ${{ matrix.config.target }}
+
+  package:
+    name: Package iridium.menu.geode
+    runs-on: ubuntu-latest
+    needs: ['build']
+
+    steps:
+      - name: Combine Windows + Android builds
+        uses: geode-sdk/build-geode-mod/combine@main
+        id: build
+
+      - name: Rename package
+        shell: bash
+        run: |
+          cd "${{ steps.build.outputs.build-output }}"
+          ls -la
+          for f in *.geode; do
+            mv "$f" iridium.menu.geode
+            break
+          done
+          ls -la
+
+      - name: Upload iridium.menu.geode
+        uses: actions/upload-artifact@v4
+        with:
+          name: iridium.menu.geode
+          path: ${{ steps.build.outputs.build-output }}/iridium.menu.geode
+          if-no-files-found: error
